@@ -116,6 +116,7 @@ struct RootView: View {
         case .gpu: GPUView()
         case .network: NetworkView()
         case .battery: BatteryView()
+        case .power: PowerView()
         case .fan: FanView()
         case .awake: AwakeView()
         case .applications: ApplicationsView()

@@ -255,6 +255,17 @@
         }
       }
     },
+    "%@: %lld RPM": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：%lld RPM"
+          }
+        }
+      },
+      "extractionState": "stale"
+    },
     "%@; %@": {
       "localizations": {
         "zh-Hans": {
@@ -563,12 +574,42 @@
         }
       }
     },
+    "1 hour": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 小时"
+          }
+        }
+      }
+    },
+    "1 minute": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 分钟"
+          }
+        }
+      }
+    },
     "100% means one fully occupied CPU core; multi-core apps can exceed 100%.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "100% 表示占满一个 CPU 核心；多核应用的占用率可超过 100%。"
+          }
+        }
+      }
+    },
+    "15 minutes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "15 分钟"
           }
         }
       }
@@ -1190,6 +1231,16 @@
         }
       }
     },
+    "Average Power": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平均功耗"
+          }
+        }
+      }
+    },
     "Average number of runnable threads over 1, 5 and 15 minutes": {
       "localizations": {
         "zh-Hans": {
@@ -1417,6 +1468,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "CPU 温度"
+          }
+        }
+      }
+    },
+    "CPU package; may include integrated GPU": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU 封装功耗，可能包含集成 GPU"
+          }
+        }
+      }
+    },
+    "CPU power sensor is unavailable on this system": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前系统暂无可读取的 CPU 功耗传感器"
+          }
+        }
+      }
+    },
+    "CPU, RAM and system power refresh every 3 seconds, even with the main window closed. Turn off any value to save menu bar space. Power is shown in watts; unavailable sensors show —.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU、内存和系统功耗每 3 秒刷新，关闭主窗口后仍继续更新。可关闭任意数值以节省菜单栏空间。功耗以瓦显示，传感器不可用时显示 —。"
+          }
+        }
+      }
+    },
+    "CPU/GPU power uses macOS energy counters where available; system power uses the SMC system sensor. These are hardware-reported or model-based readings, not wall-outlet measurements. Components may overlap and must not be added together.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU/GPU 优先使用 macOS 能量计数器，整机功耗使用 SMC 整机传感器。读数来自硬件或系统能量模型，并非插座电表测量值。各分项可能重叠，请勿相加。"
           }
         }
       }
@@ -3241,6 +3332,16 @@
         }
       }
     },
+    "History stays in memory for up to one hour while live monitoring runs, including on other tabs. Sleep, paused monitoring and missing sensors leave gaps; quitting clears history.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时监测期间保留最近一小时的内存历史，切换其他页面仍继续采样。睡眠、暂停监测和传感器缺失会留下空白；退出应用会清空历史。"
+          }
+        }
+      }
+    },
     "Hot": {
       "localizations": {
         "zh-Hans": {
@@ -3735,6 +3836,16 @@
         }
       }
     },
+    "Live power and recent history, in watts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时功耗与近期曲线，单位为瓦特"
+          }
+        }
+      }
+    },
     "Live traffic by interface and by app": {
       "localizations": {
         "zh-Hans": {
@@ -3912,6 +4023,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在测量各 App 的重绘量"
+          }
+        }
+      }
+    },
+    "Measuring power…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在测量功耗…"
           }
         }
       }
@@ -4408,6 +4529,16 @@
         }
       }
     },
+    "No current reading": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无当前读数"
+          }
+        }
+      }
+    },
     "No issues found": {
       "localizations": {
         "zh-Hans": {
@@ -4434,6 +4565,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂未捕捉到明显跳变。可以打开或切换到怀疑的应用试试。"
+          }
+        }
+      }
+    },
+    "No power samples in this time range": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选时间范围内暂无功耗采样"
           }
         }
       }
@@ -4920,6 +5061,16 @@
         }
       }
     },
+    "Peak Power": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "峰值功耗"
+          }
+        }
+      }
+    },
     "Per-app GPU time, video memory and the window compositing each app causes": {
       "localizations": {
         "zh-Hans": {
@@ -5026,6 +5177,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "另有 %@ 可清除"
+          }
+        }
+      }
+    },
+    "Power": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "功耗"
+          }
+        }
+      }
+    },
+    "Power Component": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "功耗分项"
+          }
+        }
+      }
+    },
+    "Power sensors are unavailable on this Mac or in this app sandbox. Missing readings are shown as —, not zero.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前 Mac 或应用沙盒未开放功耗传感器。缺失读数显示为 —，而不是零。"
           }
         }
       }
@@ -6040,6 +6221,16 @@
       },
       "extractionState": "stale"
     },
+    "Show CPU usage in menu bar": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在菜单栏显示 CPU 占用"
+          }
+        }
+      }
+    },
     "Show Remaining Items in Finder": {
       "localizations": {
         "zh-Hans": {
@@ -6127,6 +6318,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "常驻菜单栏"
+          }
+        }
+      }
+    },
+    "Show memory usage in menu bar": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在菜单栏显示内存占用"
+          }
+        }
+      }
+    },
+    "Show system power in menu bar": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在菜单栏显示系统功耗"
           }
         }
       }
@@ -6419,6 +6630,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "启动项指向此应用"
+          }
+        }
+      }
+    },
+    "Statistics cover observed intervals only. Gaps and changes of data source are not connected.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计仅包含实际采样区间。数据缺口和数据源变化处不连接曲线。"
           }
         }
       }
@@ -7044,6 +7265,16 @@
         }
       }
     },
+    "Time Range": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时间范围"
+          }
+        }
+      }
+    },
     "Time interval": {
       "localizations": {
         "zh-Hans": {
@@ -7576,6 +7807,16 @@
         }
       }
     },
+    "Waiting for power samples…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待功耗采样…"
+          }
+        }
+      }
+    },
     "Waiting for samples…": {
       "localizations": {
         "zh-Hans": {
@@ -7632,6 +7873,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "监听 /Applications 和 ~/Applications。应用被删除或移入废纸篓后，询问是否清理关联文件。这是可选的独立登录项，退出 WonderBox 后仍可运行；确认前不会移除任何文件。"
+          }
+        }
+      }
+    },
+    "Watts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "瓦特"
           }
         }
       }

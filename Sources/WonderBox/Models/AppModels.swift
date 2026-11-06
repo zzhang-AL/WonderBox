@@ -8,6 +8,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     case gpu
     case network
     case battery
+    case power
     case fan
     case awake
     case applications
@@ -25,6 +26,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .gpu: "GPU"
         case .network: String(localized: "Network")
         case .battery: String(localized: "Battery")
+        case .power: String(localized: "Power")
         case .fan: String(localized: "Fan")
         case .awake: String(localized: "Keep Awake")
         case .applications: String(localized: "Uninstaller")
@@ -42,6 +44,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .gpu: "cube.transparent"
         case .network: "arrow.up.arrow.down"
         case .battery: "battery.75percent"
+        case .power: "bolt.fill"
         case .fan: "fan"
         case .awake: "moon.zzz"
         case .applications: "shippingbox"
@@ -59,6 +62,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .gpu: Color(hex: 0x7A67D8)
         case .network: Color(hex: 0x1E9BB8)
         case .battery: Color(hex: 0x2FAE5C)
+        case .power: Color(hex: 0xD08022)
         case .fan: Color(hex: 0x13A58D)
         case .awake: Color(hex: 0xF18B43)
         case .applications: Color(hex: 0x7A67D8)

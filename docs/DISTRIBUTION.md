@@ -7,6 +7,8 @@ Reference policy: [App Review Guidelines](https://developer.apple.com/app-store/
 | Capability | API | App Store | Direct |
 | --- | --- | --- | --- |
 | CPU and memory status | Mach host statistics | Yes | Yes |
+| Optional menu-bar CPU/RAM percentages | Read-only Mach counters; app-owned 3-second sampler | Yes | Yes |
+| Optional menu-bar system power (default off) | Read-only SMC PSTR; no IOReport subscription | No | Sensor-dependent |
 | Memory categories, swap, pressure level | Mach host statistics, `sysctl` | Yes | Yes |
 | Per-app memory ranking | `libproc` rusage, `NSRunningApplication` | Sandbox-limited | Yes |
 | Memory-pressure broadcast and file-cache purge | Fixed-command helper daemon (`memory_pressure -S`, `purge`) | No | Yes |
@@ -20,6 +22,7 @@ Reference policy: [App Review Guidelines](https://developer.apple.com/app-store/
 | Full Disk Access onboarding | System Settings privacy pane | No | Yes, user-controlled |
 | `/Library/Caches` cleanup | Fixed-command maintenance helper | No | Yes |
 | Empty user Trash | Foundation file APIs | Sandbox-limited | Yes |
+| System/CPU/GPU power and session charts | Optional IOReport Energy Model + read-only SMC power keys | No | Hardware-dependent; no elevation |
 | Individual CPU/GPU temperatures | Read-only AppleSMC catalog | No | Hardware-dependent |
 | Finder uninstall watcher | Opt-in `SMAppService.loginItem`, directory metadata and bookmarks | No | Yes |
 | Scheduled cache cleanup | Opt-in in-process timer; identified idle-app caches only | Sandbox-limited | Yes |
@@ -83,3 +86,43 @@ Automated tests cover tracker debouncing/moves/duplicates, queue persistence, sc
 ### 1.0.1 uninstall permission and latency checks
 
 Verify Select All / Deselect All in both views, including while sizes are being filled in. Exercise an ordinary user-owned disposable Cookie file through the direct Trash stage and a denied Cookie fixture: Finder should not be invoked for the latter, other selected items should proceed, and Full Disk Access guidance must identify the current app copy. Do not assume administrator authentication grants TCC access or test by deleting real browser cookies. A permission-denied exact-name probe is not evidence of a file and must not appear as a removable item. Confirm that Restart Plugin preserves queued reviews and starts the updated embedded binary.
+
+## Power monitoring acceptance (1.1.0)
+
+The Power page reads no new privileged service. Apple Silicon energy counters use a dynamically resolved `libIOReport` subscription; missing symbols/channels degrade to SMC or unavailable readings. Only aggregate CPU/GPU energy channels are used, with explicit J/mJ/uJ/nJ conversion and actual monotonic sample intervals. SMC system power uses PSTR; adapter input/battery charging and unknown power rails are not substituted. Supported Intel fixed-point types are decoded explicitly; CPU-package fallbacks are labeled and never added to GPU/system power. No supported independent fan watt sensor is assumed: RPM is a separate measurement. Version 1.2.1 removes the unsupported fan-power card and fan RPM sampling from the power sampler. RPM remains in the Fan page and menu bar panel. A valid zero stays zero; opening the Fan page does not authorize a helper or apply a mode. The helper protocol remains v6.
+
+History is an in-memory, bounded one-hour window, sampled only during the existing live-monitoring lifecycle. Gaps, invalid counters and changes of source break chart segments. Sandboxed builds return unavailable without opening IOReport or SMC. Private interfaces are not App Store APIs merely because they are dynamically loaded; remove/exclude the private implementations for a Store distribution.
+
+Before release, compare system/CPU/GPU readings on Intel and Apple Silicon across macOS 14 and current macOS, test sleep/wake and repeated manual refreshes, and inspect English/Chinese layouts in light/dark mode. Check an unsupported/sandboxed host: missing watts must stay unavailable, not zero. Unit fixtures cover units, fixed-point formats, aliases/overlap, invalid readings, missing data, bounded history, source changes, coalescing/cancellation and chart layout; the read-only host smoke test does not prove cross-hardware coverage.
+
+## Menu-bar metrics acceptance (1.2.0)
+
+The optional status-item sampler belongs to the App, not the main-window scene or popup. Both CPU and RAM displays default off and are independently persisted. Scene-level preference changes start/stop the sampler, including removal of the status item; hiding it preserves the saved choices. Sleep clears the current values, and wake establishes a fresh CPU baseline. This does not enable launch at login, install a helper or keep the existing disk/GPU/power/process monitors running in the background.
+
+CPU uses aggregate host tick deltas; RAM reuses the existing App + Wired + Compressed calculation. Unavailable/invalid counters show a dash. Test all four display combinations, preference persistence, hidden/restored status items, color/template icons, main-window closing, sleep/wake and the existing click-to-open popup. Native MenuBarExtra fixture validation on macOS 26.5.2 covers live label updates, both icon styles and closed-window sampling; unit tests also exercise the production Mach reader. Intel/macOS 14 runtime coverage remains a separate compatibility check.
+
+## Menu-bar system power (unreleased)
+
+`menuBarShowPower` is an independent opt-in preference, defaulting to false just like CPU/RAM. The existing app-owned status-item timer reads only SMC PSTR through `wc_smc_read_system_power`, using the same decoder and validation as the Power page. It never substitutes CPU/GPU sums, adapter input or battery charge rate. No IOReport reader, power history, helper, fan write or administrator prompt is started by this setting. Sandboxed builds skip the sensor call and show unavailable.
+
+Power-only mode samples immediately, then approximately every three seconds, even with the main window closed. CPU keeps its existing one-second baseline interval when also enabled. Hidden/disabled status items stop sampling; sleep clears all values, wake restarts, and cancelled generations cannot republish old readings. Missing/invalid power shows `PWR —`; a measured zero shows `PWR 0.0 W`.
+
+Unit coverage includes all eight display combinations, watt rounding/bounds, zero versus unavailable, independent default-off persistence, power-only intervals, hidden/restored items, sleep/wake, cancelled results and settings rendering. Native read-only smoke coverage accepts an unavailable sensor rather than claiming hardware support. Before release, verify a supported Mac's menu label against the Power page's **System Power**, window-closed refresh, relaunch persistence, icon styles and English/Chinese layouts. Intel/macOS 14 and unsupported-sensor runtime checks remain separate acceptance work.
+
+On 2026-11-05, the development build on an M4 Max / macOS 26.5.2 showed the new preference off before enabling it, retained it across relaunch, and displayed live watts in the status item. With the main window closed (zero windows), the label changed from `PWR 23.3 W` to `PWR 29.8 W` over four seconds; reopening the compact dashboard still worked. This is a local lifecycle check, not cross-hardware calibration. The full 347-test suite completed with zero failures and 10 environment/opt-in skips; seven packaging tests and the universal arm64/x86_64 build also passed.
+
+## CPU power compatibility and startup (1.2.2)
+
+The Energy Model reader now retains CPU aggregate, per-die and known core-type energy names instead of dropping everything except `CPU Energy`. Classification prefers a valid whole-CPU aggregate, then a complete contiguous multi-die total family, then complete core-type families. Canonical/plural aliases are selected, never added together. An incomplete, invalid or ambiguous family is not published as whole-CPU watts; existing SMC fallbacks remain available. Native output capacity is 64 counters; an overflowing sample is rejected instead of returning a partial total. Unknown names and raw per-core/rail counters do not become CPU totals.
+
+The serial power sampler obtains a measured delta after a cancellable 600 ms baseline interval on its first sample and after a reset/gap. Reset invalidates any in-flight priming operation. The UI shows measuring status during the initial refresh. No administrator access or `powermetrics` subprocess is introduced.
+
+Regression fixtures cover core-type aliases, overlapping totals/types, complete and incomplete die families, invalid units, resets and duplicate counters. The native transport fixture verifies retained names and overflow behavior, and the host smoke check verifies CPU power on the first primed sample. The reporting machine's model/macOS was not provided, so this release fixes confirmed classification/startup gaps without claiming reporter-device or every-chip validation.
+
+## M6 / macOS 27.2 CPU energy (1.2.3)
+
+Legacy Energy Model CPU counters can freeze on macOS 27 without Apple's entitlement. The reader now appends a separately identified CLPC CPU aggregate for the exact pairing `com.apple.driver.AppleT8152CLPC` / `kern.osversion=26B123`. Runtime uses the live registry DriverID and report `0x00000010485d4bfc`; no firmware addresses are sampler inputs. Unknown drivers/builds have no CLPC mapping. On macOS 27 the classifier does not trust legacy CPU energy as a fallback; valid SMC CPU sensors remain eligible. A valid CLPC zero is retained, negative/reset/duplicate/invalid-unit samples stay unavailable, and legacy GPU readings remain separate.
+
+The mapping was independently identified from Apple's macOS 27.2 (26B123) restore image, specifically the manifest's ApChipID 0x8152 kernel cache. [Firmware evidence](firmware/m6-27.2-clpc.json) records the source URL, hashes, driver UUID, CPU report and dependency trace. The static recognizer and descriptor format follow [macmon](https://github.com/vladkens/macmon/blob/main/docs/clpc-discovery.md); its MIT notice is included in the app's resources. No administrator prompt, private entitlement, helper change or powermetrics subprocess is added.
+
+This establishes report identity, not measurement accuracy or access on a remote Mac. Native IOReport getters verify the descriptor's group, nJ unit, driver and full ID. Fixtures verify source precedence, invalid counters and build gating; the existing host smoke tests preserve macOS 26 behavior. An M6 runtime test on macOS 27.2 remains outstanding and must not be described as already completed. Check idle and CPU load, sleep/wake, stable unit conversion and GPU/system independence on that device.

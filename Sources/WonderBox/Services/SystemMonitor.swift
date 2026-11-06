@@ -198,6 +198,23 @@ enum SystemMonitor {
         }
     }
 
+    /// Whole-machine ticks for the menu bar, which does not need the per-core breakdown.
+    static func cpuTicks() -> (total: UInt64, idle: UInt64)? {
+        var info = host_cpu_load_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        let user = UInt64(info.cpu_ticks.0)
+        let system = UInt64(info.cpu_ticks.1)
+        let idle = UInt64(info.cpu_ticks.2)
+        let nice = UInt64(info.cpu_ticks.3)
+        return (user + system + idle + nice, idle)
+    }
+
     private static func totals(of cores: [[UInt32]]) -> (total: UInt64, idle: UInt64) {
         cores.reduce((UInt64(0), UInt64(0))) { sum, core in
             (sum.0 + core.reduce(UInt64(0)) { $0 + UInt64($1) }, sum.1 + UInt64(core[Int(CPU_STATE_IDLE)]))
@@ -258,6 +275,14 @@ enum SystemMonitor {
     }
 
     static func memoryBreakdown() -> MemoryBreakdown {
+        memoryBreakdownReading() ?? {
+            let swap = swapUsage()
+            return MemoryBreakdown(swapUsed: swap.used, pressure: pressureLevel(), swapTotal: swap.total)
+        }()
+    }
+
+    /// Nil when the VM statistics or page size cannot be read, so the menu bar can skip publishing.
+    static func memoryBreakdownReading() -> MemoryBreakdown? {
         let swap = swapUsage()
         var breakdown = MemoryBreakdown(swapUsed: swap.used, pressure: pressureLevel(), swapTotal: swap.total)
         var info = vm_statistics64_data_t()
@@ -267,9 +292,9 @@ enum SystemMonitor {
                 host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
             }
         }
-        guard result == KERN_SUCCESS else { return breakdown }
+        guard result == KERN_SUCCESS else { return nil }
         var pageSize: vm_size_t = 0
-        host_page_size(mach_host_self(), &pageSize)
+        guard host_page_size(mach_host_self(), &pageSize) == KERN_SUCCESS, pageSize > 0 else { return nil }
         let page = UInt64(pageSize)
         // Match Activity Monitor: App Memory = anonymous pages minus purgeable pages.
         let internalPages = UInt64(info.internal_page_count)
