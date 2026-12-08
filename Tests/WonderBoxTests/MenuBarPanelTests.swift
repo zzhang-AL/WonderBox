@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import WonderBox
 
@@ -63,5 +65,30 @@ final class MenuFormattingTests: XCTestCase {
     func testChipNameDropsVendor() {
         XCTAssertEqual(MenuFormatting.chipName("Apple M4 Pro"), "M4 Pro")
         XCTAssertEqual(MenuFormatting.chipName("Intel(R) Core(TM) i7"), "Intel(R) Core(TM) i7")
+    }
+
+    func testVisibleTilesMatchAvailableHardware() {
+        var snapshot = MetricSnapshot()
+        XCTAssertEqual(MenuTileKind.visible(snapshot: snapshot, temperatures: [], fans: []),
+                       [.cpu, .memory, .disk, .network])
+
+        snapshot.gpuUsage = 0.25
+        snapshot.battery = BatteryDetails(level: 0.9, isCharging: false, isPluggedIn: true, isFullyCharged: false)
+        let temperatures = [TemperatureReading(id: "Tp01", celsius: 55)]
+        let fans = [FanReading(id: 0, name: "Fan 1", currentRPM: 1_500, minimumRPM: 1_200, maximumRPM: 5_000)]
+        XCTAssertEqual(MenuTileKind.visible(snapshot: snapshot, temperatures: temperatures, fans: fans),
+                       [.cpu, .gpu, .temperature, .memory, .disk, .network, .battery, .fan])
+    }
+
+    @MainActor
+    func testMenuBarPanelRendersWithoutSeparateMetricsEnvironmentObject() {
+        let model = AppModel()
+        let view = MenuBarPanel(preventer: model.sleepPreventer, optimizer: model.memoryOptimizer)
+            .environmentObject(model)
+            .environmentObject(DockPresenceController())
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(x: 0, y: 0, width: 380, height: 640)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(host.fittingSize.height, 0)
     }
 }

@@ -102,10 +102,14 @@ enum SystemMonitor {
             disk: disk
         )
 
+        let split = cpuSplit(current: cores, previous: previous?.coreTicks ?? [])
         let cpuUsage: Double
-        if let previous,
-           counters.cpuTotal >= previous.cpuTotal,
-           counters.cpuIdle >= previous.cpuIdle {
+        if !split.cores.isEmpty {
+            // Computed from 32-bit wrapping per-core deltas, so counter wraparound never zeroes usage.
+            cpuUsage = split.user + split.system
+        } else if let previous,
+                  counters.cpuTotal >= previous.cpuTotal,
+                  counters.cpuIdle >= previous.cpuIdle {
             let totalDelta = counters.cpuTotal - previous.cpuTotal
             let idleDelta = counters.cpuIdle - previous.cpuIdle
             cpuUsage = totalDelta > 0 ? Double(totalDelta - min(totalDelta, idleDelta)) / Double(totalDelta) : 0
@@ -118,7 +122,6 @@ enum SystemMonitor {
         let up = delta(current: counters.sentBytes, previous: previous?.sentBytes)
         let battery = batteryDetails()
         let gpu = gpuStatistics()
-        let split = cpuSplit(current: cores, previous: previous?.coreTicks ?? [])
 
         var snapshot = MetricSnapshot(
             cpuUsage: min(1, max(0, cpuUsage)),

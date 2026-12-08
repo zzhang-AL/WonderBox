@@ -192,11 +192,10 @@ final class AppModel: ObservableObject {
         monitorTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                // Nothing on screen: skip sampling rather than re-render views nobody sees, and
-                // check again soon so the window is current as soon as it reappears.
-                guard self.hasVisibleWindow else {
-                    try? await Task.sleep(for: .seconds(1))
-                    continue
+                // Nothing on screen: suspend without polling until a window becomes visible again.
+                if !self.hasVisibleWindow {
+                    await WindowVisibilityWaiter.wait { self.hasVisibleWindow }
+                    if Task.isCancelled { break }
                 }
                 await self.metrics.refresh()
                 await self.powerMonitor.refresh()
@@ -233,7 +232,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The main window or the menu bar panel is on screen. The status item's own window does not count.
-    private var hasVisibleWindow: Bool {
+    var hasVisibleWindow: Bool {
         !NSApp.isHidden && NSApp.windows.contains {
             $0.isVisible && $0.occlusionState.contains(.visible) && !$0.className.contains("StatusBar")
         }

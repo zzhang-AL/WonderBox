@@ -45,7 +45,10 @@ note() { print "  $*" }
 # An existing identity must never be recreated: a new certificate means a new requirement, and every
 # Full Disk Access grant the user already made would be void again.
 identity_is_usable() {
-  security find-identity -v -p codesigning 2>/dev/null | grep -q " \"${IDENTITY}\"$"
+  security find-identity -v -p codesigning 2>/dev/null | awk -v suffix=" \"${IDENTITY}\"" '
+    length($0) >= length(suffix) && substr($0, length($0) - length(suffix) + 1) == suffix { found = 1 }
+    END { exit !found }
+  '
 }
 
 create_identity() {
@@ -149,7 +152,7 @@ if [[ "${SETUP_ONLY}" == "1" ]]; then
   exit 0
 fi
 
-[[ -n "${APP}" ]] || die "no app bundle given and the default was empty"
+APP="${APP:-/Applications/WonderBox.app}"
 [[ -d "${APP}" ]] || die "no such bundle: ${APP}"
 [[ -w "${APP}" ]] || die "cannot write ${APP} (use sudo, or pass a bundle you own)"
 

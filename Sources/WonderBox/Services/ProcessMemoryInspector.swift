@@ -1,6 +1,8 @@
 import AppKit
 import Darwin
 import Foundation
+import os
+import WonderSupport
 
 /// Aggregates process physical footprints (Activity Monitor's "Memory" column) per application bundle,
 /// so multi-process apps such as browsers and Electron apps report their real total.
@@ -32,22 +34,18 @@ enum ProcessMemoryInspector {
             groups[key, default: (0, 0, 0)].count += 1
         }
 
-        let ownBundlePath = Bundle.main.bundleURL.standardizedFileURL.path
         return groups
             .sorted { $0.value.footprint > $1.value.footprint }
             .prefix(limit)
             .map { key, value in
-                let location = URL(fileURLWithPath: key)
-                let bundle = location.pathExtension == "app" ? Bundle(url: location) : nil
-                let isProtected = bundle?.bundleIdentifier.map(protectedBundleIdentifiers.contains) ?? false
+                let metadata = ApplicationMetadataCache.metadata(for: key)
                 return ApplicationMemoryUsage(
-                    location: location,
-                    name: bundle.map { $0.productName ?? location.deletingPathExtension().lastPathComponent }
-                        ?? location.lastPathComponent,
+                    location: metadata.location,
+                    name: metadata.name,
                     footprint: value.footprint,
                     resident: value.resident,
                     processCount: value.count,
-                    isQuittable: bundle != nil && !isProtected && key != ownBundlePath
+                    isQuittable: metadata.isQuittable
                 )
             }
     }
@@ -86,13 +84,15 @@ enum ProcessMemoryInspector {
     /// map such copies back to the installed app so the main process joins its helpers.
     static func canonicalApplicationPath(_ bundlePath: String) -> String {
         guard bundlePath.hasSuffix(".app.bundle") else { return bundlePath }
-        cloneLock.lock()
-        defer { cloneLock.unlock() }
-        if let cached = cloneTargets[bundlePath] { return cached }
+        if let cached = cloneTargets.withLock({ $0[bundlePath] }) { return cached }
         let installed = Bundle(path: bundlePath)?.bundleIdentifier
             .flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.path }
-        cloneTargets[bundlePath] = installed ?? bundlePath
-        return installed ?? bundlePath
+        let resolved = installed ?? bundlePath
+        cloneTargets.withLock { cache in
+            if cache.count >= 512 { cache.removeAll(keepingCapacity: true) }
+            cache[bundlePath] = resolved
+        }
+        return resolved
     }
 
     /// Network, VPN and endpoint-security extensions run from /Library/SystemExtensions, outside
@@ -101,17 +101,16 @@ enum ProcessMemoryInspector {
     static func systemExtensionHost(of path: String) -> String? {
         guard let range = path.range(of: ".systemextension/") else { return nil }
         let extensionPath = String(path[..<range.lowerBound]) + ".systemextension"
-        cloneLock.lock()
-        if let cached = extensionHosts[extensionPath] { cloneLock.unlock(); return cached }
-        cloneLock.unlock()
+        if let cached = extensionHosts.withLock({ $0[extensionPath] }) { return cached }
         let host = Bundle(path: extensionPath)?.bundleIdentifier.flatMap { identifier in
             hostIdentifiers(forExtension: identifier).lazy
                 .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.path }
                 .first
         }
-        cloneLock.lock()
-        extensionHosts[extensionPath] = .some(host)
-        cloneLock.unlock()
+        extensionHosts.withLock { cache in
+            if cache.count >= 512 { cache.removeAll(keepingCapacity: true) }
+            cache[extensionPath] = .some(host)
+        }
         return host
     }
 
@@ -126,9 +125,8 @@ enum ProcessMemoryInspector {
         return candidates
     }
 
-    private nonisolated(unsafe) static var extensionHosts: [String: String?] = [:]
-    private nonisolated(unsafe) static var cloneTargets: [String: String] = [:]
-    private static let cloneLock = NSLock()
+    private static let extensionHosts = OSAllocatedUnfairLock<[String: String?]>(initialState: [:])
+    private static let cloneTargets = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
 
     private typealias ResponsibleFunction = @convention(c) (pid_t) -> pid_t
     /// libquarantine's `responsibility_get_pid_responsible_for_pid`; resolved once, absent on very old systems.
@@ -154,12 +152,7 @@ enum ProcessMemoryInspector {
     }
 
     static func allProcessIdentifiers() -> [pid_t] {
-        let bytesNeeded = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
-        guard bytesNeeded > 0 else { return [] }
-        var buffer = [pid_t](repeating: 0, count: Int(bytesNeeded) / MemoryLayout<pid_t>.size + 32)
-        let bytesWritten = proc_listpids(UInt32(PROC_ALL_PIDS), 0, &buffer, Int32(buffer.count * MemoryLayout<pid_t>.size))
-        guard bytesWritten > 0 else { return [] }
-        return buffer.prefix(Int(bytesWritten) / MemoryLayout<pid_t>.size).filter { $0 > 0 }
+        GraphicsMemoryLedger.allProcessIdentifiers()
     }
 
     static func executablePath(of pid: pid_t) -> String? {
@@ -192,13 +185,10 @@ enum ApplicationMetadataCache {
         let isQuittable: Bool
     }
 
-    private nonisolated(unsafe) static var entries: [String: Metadata] = [:]
-    private static let lock = NSLock()
+    private static let entries = OSAllocatedUnfairLock<[String: Metadata]>(initialState: [:])
 
     static func metadata(for path: String) -> Metadata {
-        lock.lock()
-        if let cached = entries[path] { lock.unlock(); return cached }
-        lock.unlock()
+        if let cached = entries.withLock({ $0[path] }) { return cached }
         let location = URL(fileURLWithPath: path)
         let bundle = location.pathExtension == "app" ? Bundle(url: location) : nil
         let metadata = Metadata(
@@ -206,10 +196,10 @@ enum ApplicationMetadataCache {
             name: bundle?.productName ?? (bundle == nil ? location.lastPathComponent : location.deletingPathExtension().lastPathComponent),
             isQuittable: ProcessMemoryInspector.isQuittable(bundle: bundle, path: path)
         )
-        lock.lock()
-        if entries.count > 2_000 { entries.removeAll() }
-        entries[path] = metadata
-        lock.unlock()
+        entries.withLock { cache in
+            if cache.count > 2_000 { cache.removeAll(keepingCapacity: true) }
+            cache[path] = metadata
+        }
         return metadata
     }
 }

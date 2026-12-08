@@ -5,13 +5,13 @@ struct NetworkView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        NetworkContent(activity: model.networkActivity)
+        NetworkContent(metrics: model.metrics, activity: model.networkActivity)
     }
 }
 
 private struct NetworkContent: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var metrics: MetricsStore
+    @ObservedObject var metrics: MetricsStore
     @ObservedObject var activity: NetworkActivityMonitor
     @State private var search = ""
     @State private var forceQuitTarget: ApplicationNetworkUsage?
@@ -62,14 +62,9 @@ private struct NetworkContent: View {
         // nettop runs only while this page is on screen.
         .onAppear { activity.acquire() }
         .onDisappear { activity.release() }
-        .sectionRefresh(.network, busy: model.isRefreshingMetrics) { await model.refreshMetrics() }
-        .confirmationDialog("Force quit this application?", isPresented: $showForceQuitConfirmation, titleVisibility: .visible) {
-            if let target = forceQuitTarget {
-                Button("Force Quit", role: .destructive) { activity.quit(target, force: true) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Unsaved changes may be lost.")
+        .sectionRefresh(.network, busy: metrics.isRefreshing) { await model.refreshMetrics() }
+        .forceQuitConfirmation(isPresented: $showForceQuitConfirmation, target: forceQuitTarget) { target in
+            activity.quit(target, force: true)
         }
     }
 

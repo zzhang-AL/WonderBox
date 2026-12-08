@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import IOKit
+import os
 import UserNotifications
 
 /// Samples WindowServer's GPU time twice a second and feeds app lifecycle and window changes to
@@ -33,13 +34,19 @@ final class CompositorMonitor: ObservableObject {
     private var loop: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var lastCompositorTime: (time: UInt64, gpu: UInt64)?
-    private var windowPresence: [String: Double] = [:]
+    private var windowPresence: [String: CompositorApp] = [:]
     private var identities: [pid_t: CompositorApp] = [:]
     private var frontmost: CompositorApp?
     private var tick = 0
     private var lastGaugePublish: Double = 0
     private let clients = CompositorClients()
     private let alertThreshold = 8.0
+
+    deinit {
+        loop?.cancel()
+        let center = NSWorkspace.shared.notificationCenter
+        observers.forEach(center.removeObserver)
+    }
 
     var sortedContributions: [CompositorAttribution.Contribution] {
         contributions.values.sorted { $0.value > $1.value }
@@ -56,7 +63,7 @@ final class CompositorMonitor: ObservableObject {
         guard loop == nil else { return }
         isRunning = true
         if observers.isEmpty { observeWorkspace() }
-        frontmost = NSWorkspace.shared.frontmostApplication.map(identity(of:))
+        frontmost = NSWorkspace.shared.frontmostApplication.map { identity(of: $0) }
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -75,6 +82,8 @@ final class CompositorMonitor: ObservableObject {
         loop = nil
         isRunning = false
         lastCompositorTime = nil
+        windowPresence.removeAll()
+        identities.removeAll()
     }
 
     func recordProbe(_ results: [CompositorProbe.Result], noise: Double, baseline: Double) {
@@ -181,37 +190,59 @@ final class CompositorMonitor: ObservableObject {
                 MainActor.assumeIsolated { self?.handle(kind, app: app) }
             })
         }
+        // Reset sampling baselines across sleep/wake so resume jitter is not blamed on an app.
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.resetSamplingState() }
+            })
+        }
+    }
+
+    private func resetSamplingState() {
+        lastCompositorTime = nil
+        windowPresence.removeAll()
+        attribution.discardPendingEvents()
     }
 
     private func handle(_ kind: CompositorAttribution.EventKind, app running: NSRunningApplication) {
-        guard isRunning, running.activationPolicy == .regular || kind == .terminated else { return }
-        let app = identity(of: running)
+        guard isRunning else { return }
+        let pid = running.processIdentifier
+        let app: CompositorApp
+        if kind == .terminated {
+            if let tracked = identities.removeValue(forKey: pid) {
+                app = tracked
+            } else if running.activationPolicy == .regular {
+                app = identity(of: running, cache: false)
+            } else {
+                return
+            }
+        } else {
+            guard running.activationPolicy == .regular else { return }
+            app = identity(of: running)
+        }
         var previous: CompositorApp?
         if kind == .activated {
             previous = frontmost
             frontmost = app
             if previous?.id == app.id { return }
         }
-        if kind == .terminated { identities[running.processIdentifier] = nil }
         guard !suspendEvents else { return }
         attribution.enqueue(app, kind, previous: previous, at: Self.now())
         publishContributions()
     }
 
     private func detectWindowChanges(_ windows: [pid_t: Double], now: Double) {
-        var current: [String: Double] = [:]
-        var apps: [String: CompositorApp] = [:]
-        for (pid, area) in windows {
+        var current: [String: CompositorApp] = [:]
+        for pid in windows.keys {
             guard let app = identity(of: pid) else { continue }
-            apps[app.id] = app
-            current[app.id, default: 0] += area
+            current[app.id] = app
         }
         var changes: [(CompositorApp, CompositorAttribution.EventKind)] = []
-        for (id, _) in current where windowPresence[id] == nil {
-            if let app = apps[id] { changes.append((app, .windowOpened)) }
+        for (id, app) in current where windowPresence[id] == nil {
+            changes.append((app, .windowOpened))
         }
-        for id in windowPresence.keys where current[id] == nil {
-            if let app = identities.values.first(where: { $0.id == id }) { changes.append((app, .windowClosed)) }
+        for (id, app) in windowPresence where current[id] == nil {
+            changes.append((app, .windowClosed))
         }
         windowPresence = current
         // Many apps appearing or disappearing at once is a Space or display switch, not one app.
@@ -221,7 +252,7 @@ final class CompositorMonitor: ObservableObject {
 
     // MARK: Identity
 
-    private func identity(of running: NSRunningApplication) -> CompositorApp {
+    private func identity(of running: NSRunningApplication, cache: Bool = true) -> CompositorApp {
         if let cached = identities[running.processIdentifier] { return cached }
         let executable = running.executableURL?.path ?? ProcessMemoryInspector.executablePath(of: running.processIdentifier) ?? ""
         let app = CompositorApp(
@@ -229,7 +260,7 @@ final class CompositorMonitor: ObservableObject {
             name: running.localizedName ?? URL(fileURLWithPath: executable).lastPathComponent,
             pid: running.processIdentifier
         )
-        identities[running.processIdentifier] = app
+        if cache { identities[running.processIdentifier] = app }
         return app
     }
 
@@ -245,15 +276,18 @@ final class CompositorMonitor: ObservableObject {
     }
 
     private func notify(_ finding: CompositorAttribution.Finding) {
-        let center = UNUserNotificationCenter.current()
+        // UNUserNotificationCenter requires a bundled .app; avoid crashing under `swift run` / tests.
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
         let title = String(localized: "\(finding.app.name) is driving up GPU usage")
         let body = String(localized: "WindowServer GPU went from \(AppFormatters.decimalPercent(finding.before)) to \(AppFormatters.decimalPercent(finding.after)) after it \(finding.kind.title). Activity Monitor shows this as WindowServer.")
-        center.requestAuthorization(options: [.alert]) { granted, _ in
-            guard granted else { return }
+        let identifier = finding.id.uuidString
+        Task { @MainActor in
+            let center = UNUserNotificationCenter.current()
+            guard (try? await center.requestAuthorization(options: [.alert])) == true else { return }
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = body
-            center.add(UNNotificationRequest(identifier: finding.id.uuidString, content: content, trigger: nil))
+            try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
         }
     }
 }
@@ -261,66 +295,48 @@ final class CompositorMonitor: ObservableObject {
 /// WindowServer's GPU user clients, kept between ticks so each tick reads only their counters
 /// instead of walking the whole accelerator registry. Re-enumerated every 10 seconds to pick up
 /// new contexts.
-private final class CompositorClients: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entries: [io_registry_entry_t] = []
-    private var pid: pid_t?
-    private var enumeratedAt: UInt64 = 0
+private final class CompositorClients: Sendable {
+    private struct State {
+        var entries: [io_registry_entry_t] = []
+        var pid: pid_t?
+        var enumeratedAt: UInt64 = 0
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
     private let lifetime: UInt64 = 10_000_000_000
 
     func read() -> (pid: pid_t, time: UInt64)? {
-        lock.lock()
-        defer { lock.unlock() }
-        let now = DispatchTime.now().uptimeNanoseconds
-        if entries.isEmpty || now - enumeratedAt > lifetime {
-            enumerate()
-            enumeratedAt = now
-        }
-        guard let pid else { return nil }
-        var total: UInt64 = 0
-        for entry in entries {
-            let usage = IORegistryEntryCreateCFProperty(entry, "AppUsage" as CFString, kCFAllocatorDefault, 0)?
-                .takeRetainedValue() as? [[String: Any]]
-            for counter in usage ?? [] {
-                total &+= (counter["accumulatedGPUTime"] as? NSNumber)?.uint64Value ?? 0
+        state.withLock { box in
+            let now = DispatchTime.now().uptimeNanoseconds
+            if box.entries.isEmpty || now - box.enumeratedAt > lifetime {
+                Self.enumerate(into: &box)
+                box.enumeratedAt = now
             }
+            guard let pid = box.pid else { return nil }
+            var total: UInt64 = 0
+            for entry in box.entries {
+                total &+= GPUAcceleratorInspector.accumulatedGPUTime(of: entry) ?? 0
+            }
+            return (pid, total)
         }
-        return (pid, total)
     }
 
-    private func enumerate() {
-        entries.forEach { IOObjectRelease($0) }
-        entries = []
-        pid = nil
-        var roots: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &roots) == KERN_SUCCESS else { return }
-        defer { IOObjectRelease(roots) }
-        var root = IOIteratorNext(roots)
-        while root != 0 {
-            var children: io_iterator_t = 0
-            if IORegistryEntryCreateIterator(root, kIOServicePlane, IOOptionBits(kIORegistryIterateRecursively), &children) == KERN_SUCCESS {
-                var child = IOIteratorNext(children)
-                while child != 0 {
-                    let creator = IORegistryEntryCreateCFProperty(child, "IOUserClientCreator" as CFString, kCFAllocatorDefault, 0)?
-                        .takeRetainedValue() as? String
-                    // "pid 175, WindowServer"
-                    if let creator, creator.hasSuffix(", WindowServer"),
-                       let text = creator.split(separator: ",").first?.split(separator: " ").last, let owner = pid_t(text) {
-                        pid = owner
-                        entries.append(child) // keep the reference; released on the next enumeration
-                    } else {
-                        IOObjectRelease(child)
-                    }
-                    child = IOIteratorNext(children)
-                }
-                IOObjectRelease(children)
-            }
-            IOObjectRelease(root)
-            root = IOIteratorNext(roots)
+    private static func enumerate(into state: inout State) {
+        state.entries.forEach { IOObjectRelease($0) }
+        state.entries = []
+        state.pid = nil
+        GPUAcceleratorInspector.enumerateUserClients { entry, creator, pid in
+            guard creator.hasSuffix(", WindowServer") else { return false }
+            state.pid = pid
+            state.entries.append(entry) // retained until the next enumeration
+            return true
         }
     }
 
     deinit {
-        entries.forEach { IOObjectRelease($0) }
+        state.withLock { box in
+            box.entries.forEach { IOObjectRelease($0) }
+            box.entries.removeAll()
+        }
     }
 }

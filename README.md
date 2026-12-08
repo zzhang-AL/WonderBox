@@ -83,7 +83,7 @@ The panel includes CPU/memory/disk usage, available CPU/GPU temperatures, fan RP
 Activity Monitor often shows WindowServer using the GPU when an app is the real cause: Core Animation renders inside WindowServer, so an app that animates nonstop or redraws too often can show 0% GPU itself. No counter splits that cost by app, so WonderBox:
 
 - Samples WindowServer twice a second and watches app launches, activations, hides, quits and window changes. A clear step right after an app's event is credited to that app, pinned to the top of the GPU list as compositing load and announced in a banner, with an optional notification.
-- Reports load that was already there before it started as unexplained, with a one-click quick check: it hides apps one at a time for about three seconds, most suspicious first, measures how far WindowServer drops, restores each app at once and stops when it finds the main source.
+- Reports load that was already there before it started as unexplained, with a one-click quick check: with Screen Recording allowed, it first measures per-app redraw rates without hiding anything and only hides the top suspects to confirm; without it, it hides apps one at a time for about three seconds, restores each at once, and reports costly display setups when no app explains the load.
 - Can keep detecting while the window is closed (Settings → GPU Monitoring), using well under 1% CPU.
 
 ### Network and battery
@@ -93,8 +93,9 @@ Activity Monitor often shows WindowServer using the GPU when an app is the real 
 
 ### Low overhead
 
-- Live metrics live in their own store, so only views that show them refresh; list rows redraw only when their figures change.
-- Sampling pauses while the window is covered or hidden, and free disk space is cached for 30 seconds (the query goes through the CacheDelete service and costs far more than every other metric).
+- Live metrics live in their own store and are observed directly by metric views, so sidebar/chrome views stay untouched and list rows redraw only when their figures change.
+- Sampling suspends via window-visibility notifications with zero background polling while windows or the menu-bar panel are hidden or covered, and free disk space is cached for 30 seconds (the query goes through the CacheDelete service and costs far more than every other metric).
+- For stable Full Disk Access grants across local rebuilds, see [local code signing](docs/LOCAL-SIGNING.md).
 
 ### Power and temperatures
 

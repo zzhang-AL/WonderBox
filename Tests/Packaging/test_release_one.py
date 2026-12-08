@@ -1,5 +1,6 @@
 import pathlib
 import plistlib
+import subprocess
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -36,6 +37,16 @@ class ReleaseOnePackagingTests(unittest.TestCase):
         parent_sign = 'codesign --force --deep "${SIGN_FLAGS[@]}" "$APP"'
         self.assertLess(source.index(helper_sign), source.index(parent_sign))
         self.assertNotIn('launchctl', source)
+
+    def test_local_sign_script_syntax_and_default_target(self):
+        script = ROOT / 'scripts/local_sign.sh'
+        source = script.read_text()
+        self.assertIn('APP="${APP:-/Applications/WonderBox.app}"', source)
+        syntax = subprocess.run(['zsh', '-n', str(script)], capture_output=True, text=True)
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        help_out = subprocess.run(['zsh', str(script), '--help'], capture_output=True, text=True)
+        self.assertEqual(help_out.returncode, 0, help_out.stderr)
+        self.assertIn('/Applications/WonderBox.app', help_out.stdout)
 
 
 if __name__ == '__main__':

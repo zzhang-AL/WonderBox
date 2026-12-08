@@ -5,13 +5,23 @@ struct BatteryView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        BatteryContent(monitor: model.processorMonitor)
+        BatteryContent(metrics: model.metrics, monitor: model.processorMonitor)
     }
+}
+
+private struct BatteryRowState: Equatable, Sendable {
+    let id: URL
+    let name: String
+    let cpuPercent: Double
+    let gpuPercent: Double?
+    let powerWatts: Double?
+    let share: Double
+    let isQuittable: Bool
 }
 
 private struct BatteryContent: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var metrics: MetricsStore
+    @ObservedObject var metrics: MetricsStore
     @ObservedObject var monitor: ProcessorMonitor
     @State private var forceQuitTarget: ApplicationProcessorUsage?
     @State private var showForceQuitConfirmation = false
@@ -54,17 +64,12 @@ private struct BatteryContent: View {
             .frame(maxWidth: 1_050, alignment: .leading)
         }
         .task { await monitor.prime() }
-        .sectionRefresh(.battery, busy: model.isRefreshingMetrics || monitor.isRefreshing) {
+        .sectionRefresh(.battery, busy: metrics.isRefreshing || monitor.isRefreshing) {
             await model.refreshMetrics()
             await monitor.prime()
         }
-        .confirmationDialog("Force quit this application?", isPresented: $showForceQuitConfirmation, titleVisibility: .visible) {
-            if let target = forceQuitTarget {
-                Button("Force Quit", role: .destructive) { Task { await monitor.quit(target, force: true) } }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Unsaved changes may be lost.")
+        .forceQuitConfirmation(isPresented: $showForceQuitConfirmation, target: forceQuitTarget) { target in
+            Task { await monitor.quit(target, force: true) }
         }
     }
 
@@ -155,7 +160,11 @@ private struct BatteryContent: View {
                 LazyVStack(spacing: 0) {
                     ForEach(energyUsers) { usage in
                         let share = total > 0 ? (usage.powerWatts ?? 0) / total : 0
-                        EquatableRow(value: [usage.powerWatts ?? 0, share, usage.cpuPercent, usage.gpuPercent ?? -1]) {
+                        EquatableRow(value: BatteryRowState(
+                            id: usage.id, name: usage.name, cpuPercent: usage.cpuPercent,
+                            gpuPercent: usage.gpuPercent, powerWatts: usage.powerWatts,
+                            share: share, isQuittable: usage.isQuittable
+                        )) {
                             row(usage, share: share)
                         }
                         .equatable()

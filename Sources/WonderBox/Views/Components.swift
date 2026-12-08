@@ -289,11 +289,29 @@ struct QuitMenu: View {
     }
 }
 
+extension View {
+    /// Confirmation sheet shared by the per-app monitoring lists before force-quitting an app.
+    func forceQuitConfirmation<Target>(
+        isPresented: Binding<Bool>,
+        target: Target?,
+        onConfirm: @escaping (Target) -> Void
+    ) -> some View {
+        confirmationDialog("Force quit this application?", isPresented: isPresented, titleVisibility: .visible) {
+            if let target {
+                Button("Force Quit", role: .destructive) { onConfirm(target) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Unsaved changes may be lost.")
+        }
+    }
+}
+
 /// Re-renders its content only when `value` changes. List rows hold native controls (menus,
 /// progress bars) that are costly to update; without this every published sample rebuilt every
 /// row, even rows whose figures did not move.
-struct EquatableRow<Value: Equatable, Content: View>: View, Equatable {
-    let value: Value
+struct EquatableRow<Value: Equatable & Sendable, Content: View>: View, Equatable {
+    nonisolated let value: Value
     @ViewBuilder let content: () -> Content
 
     var body: some View { content() }

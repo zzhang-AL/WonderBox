@@ -6,14 +6,14 @@ struct ProcessorView: View {
     let kind: ProcessorKind
 
     var body: some View {
-        ProcessorContent(kind: kind, monitor: model.processorMonitor)
+        ProcessorContent(kind: kind, metrics: model.metrics, monitor: model.processorMonitor)
     }
 }
 
 private struct ProcessorContent: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var metrics: MetricsStore
     let kind: ProcessorKind
+    @ObservedObject var metrics: MetricsStore
     @ObservedObject var monitor: ProcessorMonitor
     @State private var search = ""
     @State private var forceQuitTarget: ApplicationProcessorUsage?
@@ -90,17 +90,12 @@ private struct ProcessorContent: View {
             .frame(maxWidth: 1_050, alignment: .leading)
         }
         .task { await monitor.prime() }
-        .sectionRefresh(kind == .cpu ? .cpu : .gpu, busy: model.isRefreshingMetrics || monitor.isRefreshing) {
+        .sectionRefresh(kind == .cpu ? .cpu : .gpu, busy: metrics.isRefreshing || monitor.isRefreshing) {
             await model.refreshMetrics()
             await monitor.prime()
         }
-        .confirmationDialog("Force quit this application?", isPresented: $showForceQuitConfirmation, titleVisibility: .visible) {
-            if let target = forceQuitTarget {
-                Button("Force Quit", role: .destructive) { Task { await monitor.quit(target, force: true) } }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Unsaved changes may be lost.")
+        .forceQuitConfirmation(isPresented: $showForceQuitConfirmation, target: forceQuitTarget) { target in
+            Task { await monitor.quit(target, force: true) }
         }
     }
 
@@ -131,15 +126,8 @@ private struct ProcessorContent: View {
                 .font(.system(.body, design: .rounded, weight: .semibold))
                 .monospacedDigit().frame(width: 90, alignment: .trailing)
             if usage.isQuittable {
-                Menu {
-                    Button("Force Quit…", role: .destructive) {
-                        forceQuitTarget = usage
-                        showForceQuitConfirmation = true
-                    }
-                } label: { Text("Quit") } primaryAction: {
-                    Task { await monitor.quit(usage, force: false) }
-                }
-                .frame(width: 88, alignment: .trailing)
+                QuitMenu(quit: { Task { await monitor.quit(usage, force: false) } },
+                         forceQuit: { forceQuitTarget = usage; showForceQuitConfirmation = true })
             } else { Color.clear.frame(width: 88) }
         }
         .padding(.vertical, 9)

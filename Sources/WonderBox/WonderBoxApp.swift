@@ -40,7 +40,6 @@ struct WonderBoxApplication: App {
         Window("WonderBox", id: "main") {
             RootView()
                 .environmentObject(model)
-                .environmentObject(model.metrics)
                 .preferredColorScheme(selectedAppearance.colorScheme)
                 .tint(selectedAccent.color)
                 .frame(minWidth: 980, minHeight: 660)
@@ -98,7 +97,6 @@ struct WonderBoxApplication: App {
         MenuBarExtra(isInserted: $showMenuBar) {
             MenuBarPanel(preventer: model.sleepPreventer, optimizer: model.memoryOptimizer)
                 .environmentObject(model)
-                .environmentObject(model.metrics)
                 .environmentObject(dockPresence)
                 .preferredColorScheme(selectedAppearance.colorScheme)
         } label: {

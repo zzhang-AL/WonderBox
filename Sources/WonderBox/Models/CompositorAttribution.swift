@@ -111,7 +111,10 @@ struct CompositorAttribution {
     private var lastEvent: [String: Double] = [:]
     private var overCountSince: Double?
     private var unexplainedSince: Double?
+    private var cachedPercentileFloor: Double = 0
+    private var lastFloorComputedAt: Double = -.infinity
     private let historySeconds = 600.0
+    private let floorRecomputeInterval = 2.0
 
     var totalAttributed: Double { contributions.values.reduce(0) { $0 + $1.value } }
 
@@ -122,8 +125,9 @@ struct CompositorAttribution {
     /// Adds one WindowServer reading and returns any steps attributed by it.
     mutating func record(_ value: Double, at time: Double, date: Date = Date()) -> [Finding] {
         history.append(Point(time: time, value: value))
-        history.removeAll { $0.time < time - historySeconds }
-        lows.removeAll { $0.time < time - historySeconds }
+        let cutoff = time - historySeconds
+        Self.trimPrefix(of: &history, before: cutoff)
+        Self.trimPrefix(of: &lows, before: cutoff)
         current = Self.median(history.suffix(4).map(\.value))
         let findings = evaluateDueEvents(now: time, date: date)
         reconcile(now: time)
@@ -219,8 +223,15 @@ struct CompositorAttribution {
     /// Keeps contributions honest. If WindowServer calms down without any event (the app stopped
     /// animating by itself) they shrink; load that nothing explains is surfaced as unexplained.
     private mutating func reconcile(now: Double) {
+        if history.count < 20 || now - lastFloorComputedAt >= floorRecomputeInterval {
+            cachedPercentileFloor = Self.percentile(history.map(\.value), 0.1)
+            lastFloorComputedAt = now
+            if !lastEvent.isEmpty {
+                lastEvent = lastEvent.filter { now - $0.value < 30 }
+            }
+        }
         let observedLow = lows.map(\.value).min() ?? .infinity
-        floor = min(Self.percentile(history.map(\.value), 0.1), observedLow, Self.floorCeiling)
+        floor = min(cachedPercentileFloor, observedLow, Self.floorCeiling)
         let excess = max(current - floor, 0)
         let sum = totalAttributed
 
@@ -250,6 +261,15 @@ struct CompositorAttribution {
 
     private func values(in range: ClosedRange<Double>) -> [Double] {
         history.filter { range.contains($0.time) }.map(\.value)
+    }
+
+    private static func trimPrefix(of points: inout [Point], before cutoff: Double) {
+        guard let first = points.first, first.time < cutoff else { return }
+        if let keepIndex = points.firstIndex(where: { $0.time >= cutoff }) {
+            points.removeFirst(keepIndex)
+        } else {
+            points.removeAll(keepingCapacity: true)
+        }
     }
 
     static func median(_ values: [Double]) -> Double {

@@ -1,7 +1,6 @@
 import AppKit
 import Darwin
 import Foundation
-import IOKit
 import WonderSupport
 
 enum ProcessorKind: String, Identifiable {
@@ -175,42 +174,7 @@ enum ProcessProcessorInspector {
     /// AGX publishes cumulative nanoseconds per Metal context. This is driver-dependent, not a
     /// promised cross-version API: leave GPU percentages unavailable if AppUsage is absent.
     static func gpuCounters() -> (contexts: [pid_t: [UInt64: UInt64]], available: Bool) {
-        var roots: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &roots) == KERN_SUCCESS else {
-            return ([:], false)
-        }
-        defer { IOObjectRelease(roots) }
-        var result: [pid_t: [UInt64: UInt64]] = [:]
-        var available = false
-        var root = IOIteratorNext(roots)
-        while root != 0 {
-            var children: io_iterator_t = 0
-            if IORegistryEntryCreateIterator(root, kIOServicePlane, IOOptionBits(kIORegistryIterateRecursively), &children) == KERN_SUCCESS {
-                var child = IOIteratorNext(children)
-                while child != 0 {
-                    let creator = IORegistryEntryCreateCFProperty(child, "IOUserClientCreator" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String
-                    let usage = IORegistryEntryCreateCFProperty(child, "AppUsage" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [[String: Any]]
-                    if let creator, let pidText = creator.split(separator: ",").first?.split(separator: " ").last,
-                       let pid = pid_t(pidText), let usage {
-                        var id: UInt64 = 0
-                        if IORegistryEntryGetRegistryEntryID(child, &id) == KERN_SUCCESS {
-                            // Context IDs are stable within a registry entry; sum its API counters.
-                            let times = usage.compactMap { ($0["accumulatedGPUTime"] as? NSNumber)?.uint64Value }
-                            if !times.isEmpty {
-                                available = true
-                                result[pid, default: [:]][id] = times.reduce(0, &+)
-                            }
-                        }
-                    }
-                    IOObjectRelease(child)
-                    child = IOIteratorNext(children)
-                }
-                IOObjectRelease(children)
-            }
-            IOObjectRelease(root)
-            root = IOIteratorNext(roots)
-        }
-        return (result, available)
+        GPUAcceleratorInspector.allProcessGPUCounters()
     }
 }
 

@@ -150,6 +150,16 @@ final class CompositorAttributionTests: XCTestCase {
         XCTAssertNil(model.contributions[loon.id])
         XCTAssertGreaterThan(model.suspicion(of: loon.id, now: 2), -1)
     }
+
+    func testLongHistoryTrimsOldSamplesAndTracksFloorAccurately() {
+        var model = CompositorAttribution(ignoredPath: own.path)
+        // 620s + 80s at 2 Hz exceeds the 600s history window; 80s (>10% of 600s) lowers the 10th-percentile floor.
+        _ = run(&model, from: 0, to: 620) { _ in 6 }
+        _ = run(&model, from: 620.5, to: 700) { _ in 3 }
+        XCTAssertEqual(model.floor, 3, accuracy: 0.5)
+        XCTAssertEqual(model.current, 3, accuracy: 0.5)
+        XCTAssertEqual(model.unexplained, 0)
+    }
 }
 
 final class SystemSamplingTests: XCTestCase {
@@ -264,6 +274,25 @@ final class ProcessUsageAggregationTests: XCTestCase {
                        ["io.tailscale.ipn.macsys", "io.tailscale.ipn", "io.tailscale"])
         XCTAssertNil(ProcessMemoryInspector.systemExtensionHost(of: "/usr/libexec/nesessionmanager"))
     }
+
+    func testGPUCreatorPIDParsing() {
+        XCTAssertEqual(GPUAcceleratorInspector.parseCreatorPID("pid 175, WindowServer"), 175)
+        XCTAssertEqual(GPUAcceleratorInspector.parseCreatorPID("pid 4201, Google Chrome Helper (GPU)"), 4201)
+        XCTAssertNil(GPUAcceleratorInspector.parseCreatorPID("pid 0, kernel"))
+        XCTAssertNil(GPUAcceleratorInspector.parseCreatorPID("pid -5, bad"))
+        XCTAssertNil(GPUAcceleratorInspector.parseCreatorPID("WindowServer"))
+    }
+
+    @MainActor
+    func testWindowVisibilityWaiterReturnsImmediatelyWhenVisibleAndExitsOnCancel() async {
+        await WindowVisibilityWaiter.wait { true }
+        let waiter = Task { @MainActor in
+            await WindowVisibilityWaiter.wait { false }
+        }
+        try? await Task.sleep(for: .milliseconds(25))
+        waiter.cancel()
+        await waiter.value
+    }
 }
 
 /// Opt-in: renders the monitoring pages at full length with live data, for reviewing layout.
@@ -289,7 +318,7 @@ final class MonitoringPagePreviews: XCTestCase {
             ("overview", AnyView(OverviewView()), 1_100)
         ]
         for (name, page, height) in pages {
-            let host = NSHostingView(rootView: page.environmentObject(model).environmentObject(model.metrics)
+            let host = NSHostingView(rootView: page.environmentObject(model)
                 .frame(width: 960, height: height).background(Color.appBackground))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: height), styleMask: .borderless, backing: .buffered, defer: false)
             window.contentView = host

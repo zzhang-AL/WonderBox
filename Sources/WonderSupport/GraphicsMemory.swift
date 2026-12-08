@@ -55,7 +55,7 @@ public enum GraphicsMemoryLedger {
     /// Every readable process that holds graphics memory.
     public static func readAll() -> [pid_t: GraphicsMemory] {
         var result: [pid_t: GraphicsMemory] = [:]
-        for pid in processIdentifiers() {
+        for pid in allProcessIdentifiers() {
             if let memory = read(pid: pid), !memory.isEmpty { result[pid] = memory }
         }
         return result
@@ -80,7 +80,7 @@ public enum GraphicsMemoryLedger {
         return result
     }
 
-    private static func processIdentifiers() -> [pid_t] {
+    public static func allProcessIdentifiers() -> [pid_t] {
         let bytesNeeded = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
         guard bytesNeeded > 0 else { return [] }
         var buffer = [pid_t](repeating: 0, count: Int(bytesNeeded) / MemoryLayout<pid_t>.size + 32)

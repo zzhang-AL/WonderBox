@@ -5,7 +5,7 @@ struct MemoryView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        MemoryContent(optimizer: model.memoryOptimizer)
+        MemoryContent(metrics: model.metrics, optimizer: model.memoryOptimizer)
     }
 }
 
@@ -19,7 +19,7 @@ private struct MemorySegment: Identifiable {
 
 private struct MemoryContent: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var metrics: MetricsStore
+    @ObservedObject var metrics: MetricsStore
     @ObservedObject var optimizer: MemoryOptimizer
     @State private var forceQuitTarget: ApplicationMemoryUsage?
     @State private var showForceQuitConfirmation = false
@@ -59,7 +59,7 @@ private struct MemoryContent: View {
             .frame(maxWidth: 1_050, alignment: .leading)
         }
         .task { await optimizer.refreshApplications() }
-        .sectionRefresh(.memory, busy: model.isRefreshingMetrics || optimizer.isRefreshingApplications || optimizer.isOptimizing) {
+        .sectionRefresh(.memory, busy: metrics.isRefreshing || optimizer.isRefreshingApplications || optimizer.isOptimizing) {
             await model.refreshMetrics()
             await optimizer.refreshApplications()
         }
