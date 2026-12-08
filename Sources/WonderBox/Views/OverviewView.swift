@@ -2,7 +2,42 @@ import SwiftUI
 
 struct OverviewView: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var metrics: MetricsStore
+
+    var body: some View {
+        OverviewContent(powerMonitor: model.powerMonitor)
+    }
+}
+
+struct OverviewContent: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var powerMonitor: PowerMonitor
+
+    var body: some View {
+        OverviewDashboard(metrics: model.metrics, powerMonitor: powerMonitor, powerCard: powerCard)
+    }
+
+    func powerCard(at date: Date) -> MetricCard {
+        // Match the Power page's freshness check, including a sample newer than the timeline tick.
+        let reading = powerMonitor.snapshot.reading(.system, at: max(date, powerMonitor.snapshot.sampledAt))
+        return MetricCard(
+            title: String(localized: "System Power"),
+            value: PowerReading.formatted(reading?.watts),
+            detail: reading?.source ?? (powerMonitor.isRefreshing && !powerMonitor.hasSampled
+                ? String(localized: "Measuring power…") : String(localized: "No current reading")),
+            symbol: "bolt.fill",
+            tint: AppSection.power.tint,
+            actionSymbol: "arrow.up.right",
+            actionHelp: String(localized: "View power details"),
+            action: { model.selection = .power }
+        )
+    }
+}
+
+private struct OverviewDashboard: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var metrics: MetricsStore
+    @ObservedObject var powerMonitor: PowerMonitor
+    let powerCard: (Date) -> MetricCard
 
     private var health: (title: String, detail: String, color: Color, symbol: String) {
         switch metrics.snapshot.thermalState {
@@ -110,6 +145,10 @@ struct OverviewView: View {
                         symbol: "clock.arrow.circlepath",
                         tint: Color(hex: 0xE1A127)
                     )
+                    TimelineView(.periodic(from: .now, by: 3)) { context in
+                        powerCard(context.date)
+                    }
+                    .accessibilityIdentifier("overview.power")
                 }
 
                 systemDetails
@@ -117,7 +156,10 @@ struct OverviewView: View {
             .padding(28)
             .frame(maxWidth: 1_160, alignment: .leading)
         }
-        .sectionRefresh(.overview, busy: model.isRefreshingMetrics) { await model.refreshMetrics() }
+        .sectionRefresh(.overview, busy: metrics.isRefreshing || powerMonitor.isRefreshing) {
+            await model.refreshMetrics()
+            await powerMonitor.refresh()
+        }
     }
 
     private var batteryDetail: String {
